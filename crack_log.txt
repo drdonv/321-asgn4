@@ -1,0 +1,56 @@
+Loaded dictionary with 134131 words (length 6-10).
+Loaded 15 shadow entries from shadow.txt.
+Using 8 processes.
+
+Cracking password for user Bilbo using 8 processes...
+  Found password for Bilbo: welcome in 247.91 seconds
+Cracking password for user Gandalf using 8 processes...
+  Found password for Gandalf: wizard in 269.66 seconds
+Cracking password for user Thorin using 8 processes...
+  Found password for Thorin: diamond in 299.53 seconds
+Cracking password for user Fili using 8 processes...
+  Found password for Fili: desire in 517.60 seconds
+Cracking password for user Kili using 8 processes...
+  Found password for Kili: ossify in 335.16 seconds
+Cracking password for user Balin using 8 processes...
+  Found password for Balin: hangout in 1143.11 seconds
+Cracking password for user Dwalin using 8 processes...
+  Found password for Dwalin: drossy in 57.63 seconds
+Cracking password for user Oin using 8 processes...
+  Found password for Oin: ispaghul in 489.33 seconds
+Cracking password for user Gloin using 8 processes...
+  Found password for Gloin: oversave in 1588.28 seconds
+Cracking password for user Dori using 8 processes...
+  Found password for Dori: indoxylic in 708.29 seconds
+Cracking password for user Nori using 8 processes...
+  Found password for Nori: swagsman in 1584.40 seconds
+Cracking password for user Ori using 8 processes...
+  Found password for Ori: airway in 767.61 seconds
+Cracking password for user Bifur using 8 processes...
+  Found password for Bifur: corrosible in 2569.06 seconds
+Cracking password for user Bofur using 8 processes...
+  Found password for Bofur: libellate in 3404.65 seconds
+Cracking password for user Durin using 8 processes...
+  Found password for Durin: purrone in 3650.26 seconds
+
+=== Cracking Summary ===
+User	Password	Time_seconds
+Bilbo	welcome	247.91
+Gandalf	wizard	269.66
+Thorin	diamond	299.53
+Fili	desire	517.60
+Kili	ossify	335.16
+Balin	hangout	1143.11
+Dwalin	drossy	57.63
+Oin	ispaghul	489.33
+Gloin	oversave	1588.28
+Dori	indoxylic	708.29
+Nori	swagsman	1584.40
+Ori	airway	767.61
+Bifur	corrosible	2569.06
+Bofur	libellate	3404.65
+Durin	purrone	3650.26
+
+Total runtime (seconds): 17632.48
+Dictionary size: 134131
+Processes used: 8
