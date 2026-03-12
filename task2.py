@@ -1,39 +1,17 @@
 import argparse
 import multiprocessing as mp
-import sys
 import time
 from typing import List, Optional, Tuple
 
 import bcrypt
-
-try:
-    import nltk
-    from nltk.corpus import words as nltk_words
-except ImportError:
-    nltk = None
-    nltk_words = None
+from nltk.corpus import words as nltk_words
 
 
 def load_dictionary(min_len: int = 6, max_len: int = 10) -> List[str]:
-    """
-    Load the NLTK words corpus and filter to alphabetic words
-    between min_len and max_len characters (inclusive).
-    """
-    if nltk is None or nltk_words is None:
-        print("Error: nltk is not installed or nltk.corpus.words is unavailable.")
-        print("Install nltk and download the 'words' corpus before running this script.")
-        print("For example, in Python:\n  import nltk\n  nltk.download('words')")
-        sys.exit(1)
+    # Load the NLTK words corpus and filter to words between specified lengths.
+    word_list = nltk_words.words()
 
-    try:
-        word_list = nltk_words.words()
-    except LookupError:
-        print("Error: NLTK 'words' corpus not found.")
-        print("Run the following in Python once before using this script:")
-        print("  import nltk")
-        print("  nltk.download('words')")
-        sys.exit(1)
-
+    # Use a set to dedupe (the corpus can include repeats), then sort for consistency.
     filtered = set()
     for w in word_list:
         w = w.lower()
@@ -46,32 +24,14 @@ def load_dictionary(min_len: int = 6, max_len: int = 10) -> List[str]:
 
 
 def load_shadow(path: str) -> List[Tuple[str, str]]:
-    """
-    Load the shadow file and return a list of (username, bcrypt_hash).
-    """
-    entries: List[Tuple[str, str]] = []
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                # Split on first colon only: username:hash
-                parts = line.split(":", 1)
-                if len(parts) != 2:
-                    print(f"Skipping malformed line: {line}")
-                    continue
-                user, hash_str = parts[0].strip(), parts[1].strip()
-                if not hash_str.startswith("$2"):
-                    print(f"Warning: hash for user {user} does not look like bcrypt: {hash_str}")
-                entries.append((user, hash_str))
-    except FileNotFoundError:
-        print(f"Error: shadow file '{path}' not found.")
-        sys.exit(1)
+    # Load the shadow file and return a list of (username, bcrypt_hash).
 
-    if not entries:
-        print("Error: no valid entries found in shadow file.")
-        sys.exit(1)
+    entries: List[Tuple[str, str]] = []
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            user, hash_str = line.split(":", 1)
+            entries.append((user.strip(), hash_str.strip()))
 
     return entries
 
@@ -82,56 +42,34 @@ def worker_check_chunk(args: Tuple[bytes, List[str]]) -> Optional[str]:
     Given a bcrypt hash (bytes) and a chunk of candidate words,
     return the first matching password or None.
     """
+
     hash_bytes, chunk = args
+    # Each worker tries its chunk sequentially.
     for candidate in chunk:
         if bcrypt.checkpw(candidate.encode("utf-8"), hash_bytes):
             return candidate
     return None
-
-
-def crack_user_single(
-    user: str, hash_str: str, candidates: List[str]
-) -> Tuple[Optional[str], float]:
-    """
-    Simple single-process cracking for one user.
-    Returns (password or None, time_seconds).
-    """
-    print(f"Cracking password for user {user} (single process)...")
-    start = time.perf_counter()
-    hash_bytes = hash_str.encode("utf-8")
-
-    for candidate in candidates:
-        if bcrypt.checkpw(candidate.encode("utf-8"), hash_bytes):
-            elapsed = time.perf_counter() - start
-            print(f"  Found password for {user}: {candidate} in {elapsed:.2f} seconds")
-            return candidate, elapsed
-
-    elapsed = time.perf_counter() - start
-    print(f"  No password found for {user} in dictionary (searched {len(candidates)} words).")
-    return None, elapsed
-
 
 def crack_user_multi(
     user: str, hash_str: str, candidates: List[str], processes: int
 ) -> Tuple[Optional[str], float]:
     """
     Multiprocessing cracking for one user.
-    Splits the candidate list into 'processes' chunks and searches in parallel.
-    Returns (password or None, time_seconds).
+
+    - Take bcrypt hash for user.
+    - Split the dict into chunks.
+    - Give each chunk to a different worker process.
+    - As soon as one worker finds a match, stop everyone else.
+    - Return the found password (or None) and length of time.
     """
-    if processes <= 1:
-        return crack_user_single(user, hash_str, candidates)
 
     print(f"Cracking password for user {user} using {processes} processes...")
     start = time.perf_counter()
     hash_bytes = hash_str.encode("utf-8")
 
     total = len(candidates)
-    if total == 0:
-        print("  Dictionary is empty, nothing to try.")
-        return None, 0.0
 
-    # Create chunks of roughly equal size
+    # Split the dictionary into roughly equal chunks so each process gets a share.
     chunk_size = (total + processes - 1) // processes
     chunks: List[List[str]] = []
     for i in range(0, total, chunk_size):
@@ -139,16 +77,19 @@ def crack_user_multi(
 
     found_password: Optional[str] = None
 
+    # Pool manages a group of worker processes for us.
     with mp.Pool(processes=processes) as pool:
         try:
+            # Each task is one (hash, chunk) pair. All workers check the SAME hash.
             tasks = ((hash_bytes, chunk) for chunk in chunks)
             for result in pool.imap_unordered(worker_check_chunk, tasks):
                 if result is not None:
                     found_password = result
-                    # We can stop other workers once one finds the password.
+                    # Once one process finds it, stop the rest
                     pool.terminate()
                     break
         finally:
+            # cleanup
             pool.close()
             pool.join()
 
@@ -163,40 +104,18 @@ def crack_user_multi(
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Simple bcrypt password cracker for CPE 321 Task 2."
-    )
-    parser.add_argument(
-        "--shadow-file",
-        "-s",
-        default="shadow.txt",
-        help="Path to the shadow file (default: shadow.txt).",
-    )
-    parser.add_argument(
-        "--min-len",
-        type=int,
-        default=6,
-        help="Minimum word length to use from dictionary (default: 6).",
-    )
-    parser.add_argument(
-        "--max-len",
-        type=int,
-        default=10,
-        help="Maximum word length to use from dictionary (default: 10).",
-    )
-    parser.add_argument(
-        "--processes",
-        "-p",
-        type=int,
-        default=mp.cpu_count(),
-        help="Number of processes to use for cracking (default: number of CPU cores).",
-    )
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--shadow-file", "-s", default="shadow.txt")
+    parser.add_argument("--min-len", type=int, default=6)
+    parser.add_argument("--max-len", type=int, default=10)
+    parser.add_argument("--processes", "-p", type=int, default=mp.cpu_count())
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
 
+    # Load dictionary
     dictionary = load_dictionary(min_len=args.min_len, max_len=args.max_len)
     shadow_entries = load_shadow(args.shadow_file)
 
@@ -206,6 +125,7 @@ def main() -> None:
     results: List[Tuple[str, Optional[str], float]] = []
     overall_start = time.perf_counter()
 
+    # Crack users one at a time (but each user uses multiple processes internally).
     for user, hash_str in shadow_entries:
         password, seconds = crack_user_multi(
             user=user,
@@ -229,6 +149,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    # On some platforms (like Windows/macOS with spawn), this guard is required for multiprocessing.
     main()
 
